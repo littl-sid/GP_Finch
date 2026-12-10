@@ -1,27 +1,23 @@
 import colorsys
 import glob
-import re
-import shutil
 from datetime import datetime
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import spikeinterface.core as sc
-import spikeinterface.full as si
-from intan.io import load_rhd_file
-from probeinterface import Probe
-from scipy.ndimage import maximum_filter1d
 
-REC = 8
+import spikeinterface.full as si
+import spikeinterface.widgets as sw
+
+REC = 15
 BIN_S = 0.05  # PSTH bin width (s)
-OUT = Path(f"GP_finch/sorting/rec_{REC}")
+OUT = Path(f"GP_finch/sorting_results/rec_{REC}")
 (OUT / "unit_plots").mkdir(parents=True, exist_ok=True)
 
-# --------------------
-# LOAD SAVED DATA
-# --------------------
+# ==================================================
+# 1. LOAD SAVED DATA
+# ==================================================
 an = si.load_sorting_analyzer(OUT / "sorting_analyzer")
 fs = an.sampling_frequency
 rec = an.recording
@@ -45,9 +41,14 @@ else:
     )
 
 
+# ==================================================
+# 2. PLOT SUMMARIES
+# ==================================================
+
 # --------------------
-# PLOTS
+# MY SUMMARY
 # --------------------
+
 uids = list(an.unit_ids)
 unit_color = {
     u: colorsys.hls_to_rgb((i * 0.618034) % 1, 0.45, 0.8) for i, u in enumerate(uids)
@@ -226,3 +227,28 @@ for i, u in enumerate(uids):
     fig.tight_layout()
     fig.savefig(OUT / "unit_plots" / f"unit_{u}.png", dpi=110)
     plt.close(fig)
+
+
+# --------------------
+# SPIKE INTERFACE SUMMARY
+# --------------------
+an = si.load_sorting_analyzer(OUT / "sorting_analyzer")
+
+# Extensions, die das Summary-Widget typischerweise braucht
+an.compute("unit_locations", method="center_of_mass")
+an.compute("correlograms", window_ms=50.0, bin_ms=1.0)
+an.compute("isi_histograms")
+# optional, falls dein Widget die Waveform-Density-Map zeigt (braucht Waveforms, die du schon hast)
+
+(OUT / "unit_summary").mkdir(exist_ok=True)
+for u in an.unit_ids:
+    w = sw.plot_unit_summary(an, unit_id=u, backend="matplotlib")
+    w.figure.savefig(
+        OUT / "unit_summary" / f"unit_{u}.png", dpi=110, bbox_inches="tight"
+    )
+    plt.close(w.figure)
+
+
+# ==================================================
+# 2. SPECTROGRAM PLOT
+# ==================================================
