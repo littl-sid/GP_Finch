@@ -274,15 +274,17 @@ def quality(an, sorting, OUT):
             "firing_rate",  # mean firing rate (Hz)
         ],
     )
+
     qm = an.get_extension("quality_metrics").get_data()
-    # A unit counts as single unit only if ALL four criteria are met:
-    # clear signal, few refractory violations, present throughout, few missed spikes
+    # Single unit: wenig Refraktaerverletzungen, wenig abgeschnittene Amplituden,
+    # genug Spikes (NaN -> False -> multi-unit)
+    n_spikes = pd.Series(sorting.count_num_spikes_per_unit())
+    qm["n_spikes"] = n_spikes.reindex(qm.index).to_numpy()
     qm["single_unit"] = (
-        (qm["snr"] > 4)
-        & (qm["rp_contamination"] < 0.1)
-        & (qm["presence_ratio"] > 0.9)
+        (qm["rp_contamination"] < 0.1)
         & (qm["amplitude_cutoff"] < 0.1)
-    )  # NaN -> False -> multi-unit
+        # & (qm["n_spikes"] > 300)
+    )
     # Remember which shank each unit comes from
     qm["shank"] = sorting.get_property("group")
     qm.to_csv(OUT / "quality_metrics.csv")
@@ -293,3 +295,95 @@ def quality(an, sorting, OUT):
     shutil.rmtree(an_folder, ignore_errors=True)
     an.save_as(folder=an_folder, format="binary_folder")
     return qm
+
+
+def clean_units(
+    sorting,
+    rec,
+    fs,
+    min_sim=0.9,
+    rp_ms=1.5,
+    max_viol=0.015,
+    win_ms=0.3,
+    min_frac=0.3,
+    min_ratio=5,
+):
+    """1) gleiche Shank: Units mit fast gleichem Template zusammenfuehren, wenn der
+       zusammengelegte Zug keine Refraktaerverletzungen bekommt (Uebersplit).
+    2) verschiedene Shanks: Units mit (fast) gleichzeitigen Spikes als Duplikat
+       erkennen und die mit der kleineren Amplitude entfernen."""
+    an = si.create_sorting_analyzer(sorting, rec, sparse=True, format="memory")
+    for ext in ("random_spikes", "waveforms", "templates", "template_similarity"):
+        an.compute(ext, **({"seed": 0} if ext == "random_spikes" else {}))
+    sim = an.get_extension("template_similarity").get_data()
+    ptp = np.ptp(an.get_extension("templates").get_data(), axis=1).max(axis=1)
+    uids = list(sorting.unit_ids)
+    grp = np.asarray(sorting.get_property("group"))
+    st = {
+        u: np.sort(sorting.get_unit_spike_train(unit_id=u, segment_index=0))
+        for u in uids
+    }
+    dur = rec.get_total_duration()
+    viol = lambda x: np.mean(np.diff(np.sort(x)) / fs * 1e3 < rp_ms)
+
+    # ---- Schritt 1: Uebersplits innerhalb einer Shank ----
+    parent = {u: u for u in uids}
+
+    def find(a):
+        while parent[a] != a:
+            a = parent[a]
+        return a
+
+    for i, u in enumerate(uids):
+        for j in range(i + 1, len(uids)):
+            v = uids[j]
+            if grp[i] == grp[j] and sim[i, j] >= min_sim:
+                m = viol(np.r_[st[u], st[v]])
+                print(
+                    f"Merge-Kandidat {u}/{v}: sim={sim[i, j]:.2f}, viol_merged={m:.4f}"
+                )
+                if m < max_viol:
+                    parent[find(v)] = find(u)
+    members = {}
+    for u in uids:
+        members.setdefault(find(u), []).append(u)
+    G = list(members)  # eine Gruppe = eine neue Unit
+    g_st = {g: np.sort(np.concatenate([st[u] for u in members[g]])) for g in G}
+    g_ptp = {g: max(ptp[uids.index(u)] for u in members[g]) for g in G}
+    g_grp = {g: grp[uids.index(g)] for g in G}
+    print("Zusammengefuehrt:", [m for m in members.values() if len(m) > 1])
+
+    # ---- Schritt 2: Duplikate zwischen Shanks ----
+    w = int(win_ms * 1e-3 * fs)
+
+    def coinc(a, b):
+        i = np.searchsorted(b, a)
+        d = np.minimum(
+            np.abs(a - b[np.clip(i - 1, 0, len(b) - 1)]),
+            np.abs(a - b[np.clip(i, 0, len(b) - 1)]),
+        )
+        return np.mean(d <= w)
+
+    drop = set()
+    for a_i, a in enumerate(G):
+        for b in G[a_i + 1 :]:
+            if g_grp[a] == g_grp[b] or len(g_st[a]) == 0 or len(g_st[b]) == 0:
+                continue
+            c = max(coinc(g_st[a], g_st[b]), coinc(g_st[b], g_st[a]))
+            chance = 1 - np.exp(-(len(g_st[b]) / dur) * 2 * win_ms * 1e-3)
+            if c > min_frac and c > min_ratio * chance:
+                weak = a if g_ptp[a] < g_ptp[b] else b
+                print(
+                    f"Duplikat {a} (shank {g_grp[a]}) / {b} (shank {g_grp[b]}): "
+                    f"coinc={c:.2f}, chance={chance:.3f} -> entferne {weak}"
+                )
+                drop.add(weak)
+    keep = [g for g in G if g not in drop]
+    print(f"{len(uids)} Units -> {len(keep)} Units")
+
+    # ---- neues Sorting bauen (ohne merge_units) ----
+    new = si.NumpySorting.from_unit_dict(
+        [{g: g_st[g] for g in keep}], sampling_frequency=fs
+    )
+    new.set_property("group", np.array([g_grp[g] for g in keep]))
+    return new

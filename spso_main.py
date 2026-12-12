@@ -1,28 +1,22 @@
 import glob
-import re
 import shutil
-from datetime import datetime
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from IPython import embed
 import json
 
-import spikeinterface.core as sc
 import spikeinterface.full as si
 from intan.io import load_rhd_file
 from probeinterface import Probe
-from scipy.ndimage import maximum_filter1d
 
 import spso_func as fun
 
 # ----- SETTINGS ------------------------------
 np.random.seed(0)
 
-# Recording Session:
-REC = 5
+# Recording Session: [1, 3, 5, 8, 15] -> HVC, 15 is mMAN
+REC = 3
 
 # Stimulus onset to use for all time alignment:
 ALIGN = "txt"
@@ -36,10 +30,10 @@ OUT.mkdir(parents=True, exist_ok=True)
 CH_FILE = OUT / "channels_ref.json"
 
 # ----- RUN MODULES ------------------------------
-mod_1 = False
-mod_4 = False
-mod_5 = False
-mod_6 = False
+mod_1 = True
+mod_4 = True
+mod_5 = True
+mod_6 = True
 mod_7 = True
 mod_8 = True
 
@@ -177,15 +171,29 @@ if mod_6:
 # ==================================================
 # 7. QUALITY METRICS
 # ==================================================
-
-sorting = si.load(OUT / "sorting_saved")
+# Merge Single Units
 # Analyzer = container for all per-unit analyses; sparse=True means each unit is
 # only evaluated on the channels near it (faster, less noise)
 
+# sorting = si.load(OUT / "sorting_saved")
+
+# if mod_7:
+#     an = si.create_sorting_analyzer(sorting, rec, sparse=True, format="memory")
+#     qm = fun.quality(an, sorting, OUT)
+# else:
+#     an = si.load_sorting_analyzer(OUT / "sorting_analyzer")
+#     qm = pd.read_csv(OUT / "quality_metrics.csv", index_col=0)
+
 if mod_7:
+    sorting = si.load(OUT / "sorting_saved")
+    sorting = fun.clean_units(sorting, rec, fs)
+    sorting.save(
+        folder=OUT / "sorting_clean", overwrite=True
+    )  # gemergtes Sorting merken
     an = si.create_sorting_analyzer(sorting, rec, sparse=True, format="memory")
     qm = fun.quality(an, sorting, OUT)
 else:
+    sorting = si.load(OUT / "sorting_clean")
     an = si.load_sorting_analyzer(OUT / "sorting_analyzer")
     qm = pd.read_csv(OUT / "quality_metrics.csv", index_col=0)
 
