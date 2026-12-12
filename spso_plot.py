@@ -17,7 +17,7 @@ REC & OUT has to be the same as in spso_main.py !!!
 SHOW_STIMS: stimuli that appear in the RASTER of unit_overview (order = row order).
 """
 
-REC = 15
+REC = 5
 OUT = Path(f"GP_finch/sorting_results/rec_{REC}")
 (OUT / "unit_plots").mkdir(parents=True, exist_ok=True)
 
@@ -27,6 +27,10 @@ SHOW_STIMS = [
     "bk06pk06_rBOS",
     "bk06pk06_chunk_del",
     "bk06pk06_intro",
+    "or12wh12_BOS",
+    "or12wh12_rBOS",
+    "or12wh12_chunk_del_corr",
+    "or12wh12_intro",
 ]
 
 # Stimulus colours (assigned in this order to the stimuli, sorted by name)
