@@ -30,9 +30,9 @@ OUT.mkdir(parents=True, exist_ok=True)
 CH_FILE = OUT / "channels_ref.json"
 
 # ----- RUN MODULES ------------------------------
-mod_1 = True
-mod_4 = True
-mod_5 = True
+mod_1 = False
+mod_4 = False
+mod_5 = False
 mod_6 = True
 mod_7 = True
 mod_8 = True
@@ -146,11 +146,9 @@ if mod_5:
 if mod_6:
     # Delete an older sorting result, otherwise the sorter refuses to write
     shutil.rmtree(OUT / "sorting_raw", ignore_errors=True)
-    sorting = si.run_sorter_by_property(
+    sorting = si.run_sorter(
         "mountainsort5",
         rec,
-        # Sort every value of the "group" property (= every shank) on its own
-        grouping_property="group",
         folder=str(OUT / "sorting_raw"),
         # Scheme 2: learn the clusters on a representative subset, then assign all spikes
         scheme="2",
@@ -161,9 +159,12 @@ if mod_6:
         detect_threshold=5.5,
         # Peaks closer than 0.5 ms are treated as the same event
         detect_time_radius_msec=0.5,
-        scheme2_detect_channel_radius=150,  # use all 4 contacts of the shank (150 µm span)
+        scheme2_phase1_detect_channel_radius=150,  # Phase 1 (Training)
+        scheme2_detect_channel_radius=150,  # Phase 2 (alle Spikes)
     )
 
+    shutil.rmtree(OUT / "sorting_saved", ignore_errors=True)
+    sorting.save(folder=OUT / "sorting_saved")
     shutil.rmtree(OUT / "sorting_saved", ignore_errors=True)
     sorting.save(folder=OUT / "sorting_saved")
 

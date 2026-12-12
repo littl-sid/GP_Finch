@@ -318,7 +318,9 @@ def clean_units(
     sim = an.get_extension("template_similarity").get_data()
     ptp = np.ptp(an.get_extension("templates").get_data(), axis=1).max(axis=1)
     uids = list(sorting.unit_ids)
-    grp = np.asarray(sorting.get_property("group"))
+    ext = si.get_template_extremum_channel(an, peak_sign="neg", outputs="index")
+    ch_group = np.asarray(rec.get_property("group"))
+    grp = np.array([ch_group[ext[u]] for u in uids])
     st = {
         u: np.sort(sorting.get_unit_spike_train(unit_id=u, segment_index=0))
         for u in uids
@@ -337,7 +339,7 @@ def clean_units(
     for i, u in enumerate(uids):
         for j in range(i + 1, len(uids)):
             v = uids[j]
-            if grp[i] == grp[j] and sim[i, j] >= min_sim:
+            if sim[i, j] >= min_sim:
                 m = viol(np.r_[st[u], st[v]])
                 print(
                     f"Merge-Kandidat {u}/{v}: sim={sim[i, j]:.2f}, viol_merged={m:.4f}"
