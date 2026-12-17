@@ -20,7 +20,7 @@ REC_LIST = [1, 3, 5, 8, 15]
 
 for REC in REC_LIST:
     # Stimulus onset to use for all time alignment:
-    ALIGN = "txt"
+    ALIGN = "adc"  # or "txt"
     EDGE_S = 0.1  # drop spikes this close to file borders (filter transients / jump)
     BIN_S = 0.05  # PSTH bin width (s)
 
